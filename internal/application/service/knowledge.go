@@ -51,6 +51,8 @@ type knowledgeService struct {
 	chunkRepo       interfaces.ChunkRepository
 	tagRepo         interfaces.KnowledgeTagRepository
 	tagService      interfaces.KnowledgeTagService
+	folderRepo      interfaces.KnowledgeFolderRepository
+	folderService   interfaces.KnowledgeFolderService
 	fileSvc         interfaces.FileService
 	modelService    interfaces.ModelService
 	task            interfaces.TaskEnqueuer
@@ -92,6 +94,8 @@ func NewKnowledgeService(
 	chunkRepo interfaces.ChunkRepository,
 	tagRepo interfaces.KnowledgeTagRepository,
 	tagService interfaces.KnowledgeTagService,
+	folderRepo interfaces.KnowledgeFolderRepository,
+	folderService interfaces.KnowledgeFolderService,
 	fileSvc interfaces.FileService,
 	modelService interfaces.ModelService,
 	task interfaces.TaskEnqueuer,
@@ -118,6 +122,8 @@ func NewKnowledgeService(
 		chunkRepo:       chunkRepo,
 		tagRepo:         tagRepo,
 		tagService:      tagService,
+		folderRepo:      folderRepo,
+		folderService:   folderService,
 		fileSvc:         fileSvc,
 		modelService:    modelService,
 		task:            task,
@@ -470,6 +476,15 @@ func (s *knowledgeService) GetKnowledgeByID(ctx context.Context, id string) (*ty
 	} else if tags, ok := tagMap[knowledge.ID]; ok {
 		knowledge.Tags = tags
 	}
+	folderMap, err := s.repo.GetKnowledgeFolders(ctx, []string{knowledge.ID})
+	if err != nil {
+		logger.Warnf(ctx, "Failed to load folder for knowledge %s: %v", knowledge.ID, err)
+	} else if folder, ok := folderMap[knowledge.ID]; ok {
+		knowledge.Folder = folder
+		if folder != nil {
+			knowledge.FolderID = folder.ID
+		}
+	}
 
 	logger.Infof(ctx, "Knowledge retrieved successfully, ID: %s, type: %s", knowledge.ID, knowledge.Type)
 	return knowledge, nil
@@ -542,6 +557,19 @@ func (s *knowledgeService) ListPagedKnowledgeByKnowledgeBaseID(ctx context.Conte
 			for _, k := range knowledges {
 				if tags, ok := tagMap[k.ID]; ok {
 					k.Tags = tags
+				}
+			}
+		}
+		folderMap, err := s.repo.GetKnowledgeFolders(ctx, ids)
+		if err != nil {
+			logger.Errorf(ctx, "Failed to load folders for knowledge list: %v", err)
+		} else {
+			for _, k := range knowledges {
+				if folder, ok := folderMap[k.ID]; ok {
+					k.Folder = folder
+					if folder != nil {
+						k.FolderID = folder.ID
+					}
 				}
 			}
 		}
@@ -712,6 +740,26 @@ func (s *knowledgeService) validateKnowledgeTagIDs(
 	return nil
 }
 
+func (s *knowledgeService) validateKnowledgeFolderID(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	folderID string,
+) error {
+	folderID = strings.TrimSpace(folderID)
+	if folderID == "" {
+		return nil
+	}
+	folder, err := s.folderRepo.GetByID(ctx, tenantID, folderID)
+	if err != nil {
+		return werrors.NewBadRequestError(fmt.Sprintf("文件夹 %s 不存在", folderID))
+	}
+	if folder.KnowledgeBaseID != kbID {
+		return werrors.NewBadRequestError("文件夹不属于当前知识库")
+	}
+	return nil
+}
+
 // attachTagsToKnowledge populates knowledge.Tags from the join table.
 func (s *knowledgeService) attachTagsToKnowledge(ctx context.Context, knowledge *types.Knowledge) {
 	if knowledge == nil {
@@ -747,9 +795,40 @@ func (s *knowledgeService) setAndAttachKnowledgeTags(
 	return nil
 }
 
+func (s *knowledgeService) setAndAttachKnowledgeFolder(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	knowledge *types.Knowledge,
+	folderID string,
+) error {
+	if err := s.validateKnowledgeFolderID(ctx, tenantID, kbID, folderID); err != nil {
+		return err
+	}
+	folderID = strings.TrimSpace(folderID)
+	knowledge.FolderID = folderID
+	if err := s.repo.SetKnowledgeFolder(ctx, knowledge.ID, folderID); err != nil {
+		return err
+	}
+	if folderID == "" {
+		knowledge.Folder = nil
+		return nil
+	}
+	folder, err := s.folderRepo.GetByID(ctx, tenantID, folderID)
+	if err != nil {
+		return err
+	}
+	knowledge.Folder = folder
+	return nil
+}
+
 // GetKnowledgeTags returns tags for multiple knowledge IDs.
 func (s *knowledgeService) GetKnowledgeTags(ctx context.Context, knowledgeIDs []string) (map[string][]*types.KnowledgeTag, error) {
 	return s.repo.GetKnowledgeTags(ctx, knowledgeIDs)
+}
+
+func (s *knowledgeService) GetKnowledgeFolders(ctx context.Context, knowledgeIDs []string) (map[string]*types.KnowledgeFolder, error) {
+	return s.repo.GetKnowledgeFolders(ctx, knowledgeIDs)
 }
 
 // UpdateKnowledgeTag updates the tags assigned to a knowledge document.
@@ -766,6 +845,22 @@ func (s *knowledgeService) UpdateKnowledgeTag(ctx context.Context, knowledgeID s
 	}
 
 	return s.repo.SetKnowledgeTags(ctx, knowledgeID, tagIDs)
+}
+
+func (s *knowledgeService) SetKnowledgeFolder(ctx context.Context, knowledgeID string, folderID *string) error {
+	tenantID := ctx.Value(types.TenantIDContextKey).(uint64)
+	knowledge, err := s.repo.GetKnowledgeByID(ctx, tenantID, knowledgeID)
+	if err != nil {
+		return err
+	}
+	val := ""
+	if folderID != nil {
+		val = strings.TrimSpace(*folderID)
+	}
+	if err := s.validateKnowledgeFolderID(ctx, tenantID, knowledge.KnowledgeBaseID, val); err != nil {
+		return err
+	}
+	return s.repo.SetKnowledgeFolder(ctx, knowledgeID, val)
 }
 
 // UpdateKnowledgeTagBatch updates tags for document knowledge items in batch.
@@ -860,6 +955,61 @@ func (s *knowledgeService) UpdateKnowledgeTagBatch(ctx context.Context, authoriz
 		}
 	}
 
+	return nil
+}
+
+func (s *knowledgeService) UpdateKnowledgeFolderBatch(ctx context.Context, authorizedKBID string, updates map[string]*string) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	tenantIDVal := ctx.Value(types.TenantIDContextKey)
+	if tenantIDVal == nil {
+		return werrors.NewUnauthorizedError("tenant ID not found in context")
+	}
+	tenantID, ok := tenantIDVal.(uint64)
+	if !ok {
+		return werrors.NewUnauthorizedError("invalid tenant ID in context")
+	}
+
+	knowledgeIDs := make([]string, 0, len(updates))
+	for knowledgeID := range updates {
+		knowledgeIDs = append(knowledgeIDs, knowledgeID)
+	}
+	knowledgeList, err := s.repo.GetKnowledgeBatch(ctx, tenantID, knowledgeIDs)
+	if err != nil {
+		return err
+	}
+	if authorizedKBID != "" {
+		if len(knowledgeList) != len(updates) {
+			return werrors.NewForbiddenError("some knowledge IDs are not accessible in the authorized scope")
+		}
+		for _, k := range knowledgeList {
+			if k.KnowledgeBaseID != authorizedKBID {
+				return werrors.NewForbiddenError(
+					fmt.Sprintf("knowledge %s does not belong to authorized knowledge base", k.ID))
+			}
+		}
+	}
+
+	for _, knowledge := range knowledgeList {
+		folderID := ""
+		if raw := updates[knowledge.ID]; raw != nil {
+			folderID = strings.TrimSpace(*raw)
+		}
+		if err := s.validateKnowledgeFolderID(ctx, tenantID, knowledge.KnowledgeBaseID, folderID); err != nil {
+			return err
+		}
+	}
+
+	for knowledgeID, folderIDPtr := range updates {
+		folderID := ""
+		if folderIDPtr != nil {
+			folderID = strings.TrimSpace(*folderIDPtr)
+		}
+		if err := s.repo.SetKnowledgeFolder(ctx, knowledgeID, folderID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

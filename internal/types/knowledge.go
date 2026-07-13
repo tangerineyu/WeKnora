@@ -90,6 +90,8 @@ const (
 type KnowledgeListFilter struct {
 	// TagIDs filters by multiple tags (OR semantics: match any of the given tags).
 	TagIDs []string
+	// FolderID filters by exact folder placement when non-empty.
+	FolderID string
 	// Keyword performs a LIKE match on file_name / title when non-empty.
 	Keyword string
 	// FileType filters by file_type, or by type for the special values "manual" / "url".
@@ -118,6 +120,10 @@ type Knowledge struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	// Tags holds the tags associated with this knowledge (populated on query, not persisted directly).
 	Tags []*KnowledgeTag `json:"tags"               gorm:"-"`
+	// FolderID is the optional folder placement for document knowledge.
+	FolderID string `json:"folder_id"          gorm:"type:varchar(36);index;default:''"`
+	// Folder is populated on query when folder metadata is available.
+	Folder *KnowledgeFolder `json:"folder,omitempty"  gorm:"-"`
 	// Type of the knowledge
 	Type string `json:"type"`
 	// Title of the knowledge
@@ -209,6 +215,7 @@ type ManualKnowledgePayload struct {
 	Content       string                     `json:"content"`
 	Status        string                     `json:"status"`
 	TagIDs        []string                   `json:"tag_ids"`
+	FolderID      string                     `json:"folder_id"`
 	Channel       string                     `json:"channel"`
 	ProcessConfig *KnowledgeProcessOverrides `json:"process_config,omitempty"`
 }

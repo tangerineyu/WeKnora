@@ -104,6 +104,9 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 			filter.TagIDs,
 		)
 	}
+	if filter.FolderID != "" {
+		query = query.Where("knowledges.folder_id = ?", filter.FolderID)
+	}
 	if filter.Keyword != "" {
 		escaped := escapeLikeKeyword(filter.Keyword)
 		query = query.Where("(file_name LIKE ? OR title LIKE ?)", "%"+escaped+"%", "%"+escaped+"%")
@@ -755,4 +758,19 @@ func (r *knowledgeRepository) ListIDsByTagIDs(
 		Distinct("knowledges.id").
 		Pluck("knowledges.id", &ids).Error
 	return ids, err
+}
+
+func (r *knowledgeRepository) CountByFolderID(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	folderID string,
+) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Model(&types.Knowledge{}).
+		Where("tenant_id = ? AND knowledge_base_id = ? AND folder_id = ? AND deleted_at IS NULL",
+			tenantID, kbID, folderID).
+		Count(&count).Error
+	return count, err
 }

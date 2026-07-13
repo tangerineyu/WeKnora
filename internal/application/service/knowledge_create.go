@@ -25,7 +25,7 @@ import (
 
 // CreateKnowledgeFromFile creates a knowledge entry from an uploaded file
 func (s *knowledgeService) CreateKnowledgeFromFile(ctx context.Context,
-	kbID string, file *multipart.FileHeader, metadata map[string]string, enableMultimodel *bool, customFileName string, tagIDs []string, channel string,
+	kbID string, file *multipart.FileHeader, metadata map[string]string, enableMultimodel *bool, customFileName string, tagIDs []string, folderID string, channel string,
 	processOverrides *types.KnowledgeProcessOverrides,
 ) (*types.Knowledge, error) {
 	logger.Info(ctx, "Start creating knowledge from file")
@@ -235,6 +235,10 @@ func (s *knowledgeService) CreateKnowledgeFromFile(ctx context.Context,
 		logger.Errorf(ctx, "Failed to set knowledge tags, knowledge ID: %s, error: %v", knowledge.ID, err)
 		return nil, err
 	}
+	if err := s.setAndAttachKnowledgeFolder(ctx, tenantID, kbID, knowledge, folderID); err != nil {
+		logger.Errorf(ctx, "Failed to set knowledge folder, knowledge ID: %s, error: %v", knowledge.ID, err)
+		return nil, err
+	}
 
 	// Enqueue document processing task to Asynq
 	logger.Info(ctx, "Enqueuing document processing task to Asynq")
@@ -312,7 +316,7 @@ func isFileURL(rawURL, fileName, fileType string) bool {
 }
 
 func (s *knowledgeService) CreateKnowledgeFromURL(ctx context.Context,
-	kbID string, rawURL string, fileName string, fileType string, enableMultimodel *bool, title string, tagIDs []string, channel string,
+	kbID string, rawURL string, fileName string, fileType string, enableMultimodel *bool, title string, tagIDs []string, folderID string, channel string,
 	processOverrides *types.KnowledgeProcessOverrides,
 ) (*types.Knowledge, error) {
 	logger.Info(ctx, "Start creating knowledge from URL")
@@ -321,7 +325,7 @@ func (s *knowledgeService) CreateKnowledgeFromURL(ctx context.Context,
 	// Route to file_url logic when the URL points to a downloadable file
 	if isFileURL(rawURL, fileName, fileType) {
 		return s.createKnowledgeFromFileURL(
-			ctx, kbID, rawURL, fileName, fileType, enableMultimodel, title, tagIDs, channel, processOverrides,
+			ctx, kbID, rawURL, fileName, fileType, enableMultimodel, title, tagIDs, folderID, channel, processOverrides,
 		)
 	}
 
@@ -418,6 +422,10 @@ func (s *knowledgeService) CreateKnowledgeFromURL(ctx context.Context,
 	// Set tag relations
 	if err := s.setAndAttachKnowledgeTags(ctx, tenantID, kbID, knowledge, tagIDs); err != nil {
 		logger.Errorf(ctx, "Failed to set knowledge tags, knowledge ID: %s, error: %v", knowledge.ID, err)
+		return nil, err
+	}
+	if err := s.setAndAttachKnowledgeFolder(ctx, tenantID, kbID, knowledge, folderID); err != nil {
+		logger.Errorf(ctx, "Failed to set knowledge folder, knowledge ID: %s, error: %v", knowledge.ID, err)
 		return nil, err
 	}
 
@@ -523,6 +531,7 @@ func (s *knowledgeService) createKnowledgeFromFileURL(
 	enableMultimodel *bool,
 	title string,
 	tagIDs []string,
+	folderID string,
 	channel string,
 	processOverrides *types.KnowledgeProcessOverrides,
 ) (*types.Knowledge, error) {
@@ -656,6 +665,10 @@ func (s *knowledgeService) createKnowledgeFromFileURL(
 	// Set tag relations
 	if err := s.setAndAttachKnowledgeTags(ctx, tenantID, kbID, knowledge, tagIDs); err != nil {
 		logger.Errorf(ctx, "Failed to set knowledge tags, knowledge ID: %s, error: %v", knowledge.ID, err)
+		return nil, err
+	}
+	if err := s.setAndAttachKnowledgeFolder(ctx, tenantID, kbID, knowledge, folderID); err != nil {
+		logger.Errorf(ctx, "Failed to set knowledge folder, knowledge ID: %s, error: %v", knowledge.ID, err)
 		return nil, err
 	}
 
@@ -809,6 +822,10 @@ func (s *knowledgeService) CreateKnowledgeFromManual(ctx context.Context,
 	// Set tag relations
 	if err := s.setAndAttachKnowledgeTags(ctx, tenantID, kbID, knowledge, payload.TagIDs); err != nil {
 		logger.Errorf(ctx, "Failed to set knowledge tags, knowledge ID: %s, error: %v", knowledge.ID, err)
+		return nil, err
+	}
+	if err := s.setAndAttachKnowledgeFolder(ctx, tenantID, kbID, knowledge, payload.FolderID); err != nil {
+		logger.Errorf(ctx, "Failed to set knowledge folder, knowledge ID: %s, error: %v", knowledge.ID, err)
 		return nil, err
 	}
 
@@ -1012,6 +1029,7 @@ func (s *knowledgeService) UpdateManualKnowledge(ctx context.Context,
 	existing.EnableStatus = "disabled"
 	existing.UpdatedAt = time.Now()
 	existing.EmbeddingModelID = kb.EmbeddingModelID
+	existing.FolderID = strings.TrimSpace(payload.FolderID)
 
 	if status == types.ManualKnowledgeStatusDraft {
 		existing.ParseStatus = types.ManualKnowledgeStatusDraft
@@ -1020,6 +1038,9 @@ func (s *knowledgeService) UpdateManualKnowledge(ctx context.Context,
 
 		if err := s.repo.UpdateKnowledge(ctx, existing); err != nil {
 			logger.Errorf(ctx, "Failed to persist manual draft: %v", err)
+			return nil, err
+		}
+		if err := s.setAndAttachKnowledgeFolder(ctx, tenantID, existing.KnowledgeBaseID, existing, payload.FolderID); err != nil {
 			return nil, err
 		}
 		return existing, nil
@@ -1031,6 +1052,9 @@ func (s *knowledgeService) UpdateManualKnowledge(ctx context.Context,
 	existing.ProcessedAt = nil
 
 	if _, err := ApplyKnowledgeProcessOverrides(ctx, kb, existing, payload.ProcessConfig, nil, nil); err != nil {
+		return nil, err
+	}
+	if err := s.validateKnowledgeFolderID(ctx, tenantID, existing.KnowledgeBaseID, payload.FolderID); err != nil {
 		return nil, err
 	}
 

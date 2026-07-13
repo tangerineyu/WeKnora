@@ -21,6 +21,7 @@ type KnowledgeService interface {
 		enableMultimodel *bool,
 		customFileName string,
 		tagIDs []string,
+		folderID string,
 		channel string,
 		processOverrides *types.KnowledgeProcessOverrides,
 	) (*types.Knowledge, error)
@@ -37,6 +38,7 @@ type KnowledgeService interface {
 		enableMultimodel *bool,
 		title string,
 		tagIDs []string,
+		folderID string,
 		channel string,
 		processOverrides *types.KnowledgeProcessOverrides,
 	) (*types.Knowledge, error)
@@ -153,10 +155,17 @@ type KnowledgeService interface {
 	// authorizedKBID restricts all updates to knowledge items belonging to this KB;
 	// pass empty string to skip (caller must ensure authorization by other means).
 	UpdateKnowledgeTagBatch(ctx context.Context, authorizedKBID string, updates map[string][]string) error
+	// UpdateKnowledgeFolderBatch updates folder placement for document knowledge items in batch.
+	// nil folder ID clears the folder placement.
+	UpdateKnowledgeFolderBatch(ctx context.Context, authorizedKBID string, updates map[string]*string) error
 	// SetKnowledgeTags replaces all tags for a single knowledge entry.
 	SetKnowledgeTags(ctx context.Context, knowledgeID string, tagIDs []string) error
+	// SetKnowledgeFolder updates folder placement for a single knowledge entry.
+	SetKnowledgeFolder(ctx context.Context, knowledgeID string, folderID *string) error
 	// GetKnowledgeTags returns tags for multiple knowledge IDs.
 	GetKnowledgeTags(ctx context.Context, knowledgeIDs []string) (map[string][]*types.KnowledgeTag, error)
+	// GetKnowledgeFolders returns folder info for multiple knowledge IDs.
+	GetKnowledgeFolders(ctx context.Context, knowledgeIDs []string) (map[string]*types.KnowledgeFolder, error)
 	// UpdateFAQEntryTagBatch updates tag for FAQ entries in batch.
 	// Key: entry seq_id, Value: tag seq_id (nil to remove tag)
 	UpdateFAQEntryTagBatch(ctx context.Context, kbID string, updates map[int64]*int64) error
@@ -265,10 +274,18 @@ type KnowledgeRepository interface {
 	SearchKnowledgeInScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
 	// ListIDsByTagIDs returns all knowledge IDs that have any of the specified tag IDs (OR semantics).
 	ListIDsByTagIDs(ctx context.Context, tenantID uint64, kbID string, tagIDs []string) ([]string, error)
+	// CountByFolderID counts knowledge items directly placed under a folder.
+	CountByFolderID(ctx context.Context, tenantID uint64, kbID string, folderID string) (int64, error)
 	// SetKnowledgeTags replaces all tags for a single knowledge entry (deletes old, inserts new).
 	SetKnowledgeTags(ctx context.Context, knowledgeID string, tagIDs []string) error
+	// SetKnowledgeFolder updates folder placement for a single knowledge entry.
+	SetKnowledgeFolder(ctx context.Context, knowledgeID string, folderID string) error
+	// ClearKnowledgeFolderByFolderID clears folder placement for all knowledge items directly under the folder.
+	ClearKnowledgeFolderByFolderID(ctx context.Context, tenantID uint64, kbID string, folderID string) error
 	// GetKnowledgeTags returns tags for multiple knowledge IDs.
 	GetKnowledgeTags(ctx context.Context, knowledgeIDs []string) (map[string][]*types.KnowledgeTag, error)
+	// GetKnowledgeFolders returns folder info for multiple knowledge IDs.
+	GetKnowledgeFolders(ctx context.Context, knowledgeIDs []string) (map[string]*types.KnowledgeFolder, error)
 	// DeleteKnowledgeTagRelations deletes all tag relations for a knowledge entry.
 	DeleteKnowledgeTagRelations(ctx context.Context, knowledgeID string) error
 }

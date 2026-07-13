@@ -63,3 +63,33 @@ type KnowledgeTagRepository interface {
 	// DeleteUnusedTags deletes tags that are not referenced by any knowledge or chunk.
 	DeleteUnusedTags(ctx context.Context, tenantID uint64, kbID string) (int64, error)
 }
+
+// KnowledgeFolderService defines operations on knowledge base scoped folders.
+type KnowledgeFolderService interface {
+	ListFolders(ctx context.Context, kbID string, page *types.Pagination, keyword string, parentID *string) (*types.PageResult, error)
+	CreateFolder(ctx context.Context, kbID string, parentID string, name string, sortOrder int) (*types.KnowledgeFolder, error)
+	UpdateFolder(ctx context.Context, id string, name *string, parentID *string, sortOrder *int) (*types.KnowledgeFolder, error)
+	DeleteFolder(ctx context.Context, id string, force bool) error
+	GetFolderByID(ctx context.Context, id string) (*types.KnowledgeFolder, error)
+}
+
+// KnowledgeFolderRepository defines persistence operations for folders.
+type KnowledgeFolderRepository interface {
+	Create(ctx context.Context, folder *types.KnowledgeFolder) error
+	Update(ctx context.Context, folder *types.KnowledgeFolder) error
+	GetByID(ctx context.Context, tenantID uint64, id string) (*types.KnowledgeFolder, error)
+	GetBySeqID(ctx context.Context, tenantID uint64, seqID int64) (*types.KnowledgeFolder, error)
+	GetByName(ctx context.Context, tenantID uint64, kbID string, parentID string, name string) (*types.KnowledgeFolder, error)
+	ListByKB(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		page *types.Pagination,
+		keyword string,
+		parentID *string,
+	) ([]*types.KnowledgeFolder, int64, error)
+	ListAllByKB(ctx context.Context, tenantID uint64, kbID string) ([]*types.KnowledgeFolder, error)
+	BatchCountKnowledge(ctx context.Context, tenantID uint64, kbID string, folderIDs []string) (map[string]types.KnowledgeFolderReferenceCounts, error)
+	HasChildFolders(ctx context.Context, tenantID uint64, kbID string, folderID string) (bool, error)
+	Delete(ctx context.Context, tenantID uint64, id string) error
+}

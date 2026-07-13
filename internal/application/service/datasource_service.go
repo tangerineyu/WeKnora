@@ -930,6 +930,7 @@ func (s *DataSourceService) ingestItem(ctx context.Context, ds *types.DataSource
 			nil,           // use KB default for multimodal
 			item.FileName, // customFileName — must include extension for file-type validation
 			tagIDs,        // auto-tag from data source
+			"",
 			channel,
 			nil,
 		)
@@ -947,6 +948,7 @@ func (s *DataSourceService) ingestItem(ctx context.Context, ds *types.DataSource
 			nil, // use KB default for multimodal
 			item.Title,
 			tagIDs, // auto-tag from data source
+			"",
 			channel,
 			nil,
 		)
